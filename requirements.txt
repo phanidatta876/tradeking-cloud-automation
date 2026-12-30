@@ -1,0 +1,11 @@
+pandas>=2.2
+numpy>=1.26
+requests>=2.31
+smartapi-python>=1.5
+pyotp>=2.9
+logzero>=1.7
+websocket-client>=1.7
+truststore>=0.9
+pywebview>=5.0
+pythonnet>=3.0
+pyinstaller>=6.0

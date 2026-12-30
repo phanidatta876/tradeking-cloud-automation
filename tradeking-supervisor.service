@@ -1,0 +1,16 @@
+[Unit]
+Description=TradeKing cloud engine supervisor
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/tradeking-cloud
+EnvironmentFile=/etc/tradeking-proxy.env
+ExecStart=/home/hatch/workspace/tradeking-cloud/.venv/bin/python /home/hatch/workspace/tradeking-cloud/supervisor.py
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/hatch/workspace/tradeking-cloud/logs/supervisor.log
+StandardError=append:/home/hatch/workspace/tradeking-cloud/logs/supervisor.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,10 @@
+.env.private
+config.ini
+chat_id.txt
+data/
+logs/
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.bak-*
