@@ -136,7 +136,8 @@ def main():
         mode = "LIVE (Angel One)" if getattr(engine, "mode", None) == "LIVE" \
             else "DEMO (Yahoo delayed) — Angel login not confirmed, check logs"
         send_telegram(f"▶️ TradeKing cloud engine started {now:%d %b %H:%M} IST — {mode}. "
-                      f"All grades (A+/A/B/C), S1+S2. Signals 09:15-14:00, tracked to 15:15 square-off.")
+                      f"All grades (A+/A/B/C), S1+S2. Signals 09:15-14:00, tracked to 15:15 square-off. "
+                      f"🧪 Paper variant (mild regime + allocator, max 3/day) running beside main signals, labelled PAPER.")
 
     import threading
     threading.Thread(target=announce_start, daemon=True).start()
@@ -157,6 +158,16 @@ def main():
             json.dump(sent, f)
         os.replace(tmp, state_path)
 
+    # Paper variant beside old logic (Phani approved 2026-12-31): wrapper
+    # only, main signals/strategy unchanged. Failure here must never
+    # affect the main stream.
+    paper = None
+    try:
+        from paper_variant import PaperVariant
+        paper = PaperVariant(send_telegram, fmt_signal)
+        print("[paper] variant active: mild regime + allocator max3/day", flush=True)
+    except Exception as e:
+        print(f"[paper] variant failed to start: {type(e).__name__}", flush=True)
     heartbeats = {(11, 0): "S2 midday scan starting",
                   (14, 0): "signal scan window closed, tracking open "
                            "trades to 15:15 square-off"}
@@ -185,6 +196,11 @@ def main():
                 elif rec["status"] is None and st in ("OPEN", "ENTER"):
                     rec["status"] = st
                     save_sent()
+            if paper is not None:
+                try:
+                    paper.process(engine)
+                except Exception as e:
+                    print(f"[paper] process error: {type(e).__name__}", flush=True)
             cur = dt.datetime.now(IST)
             key = (cur.hour, cur.minute)
             if key in heartbeats and key not in done_hb:
@@ -200,6 +216,11 @@ def main():
     finally:
         n = sum(1 for v in sent.values() if v["signal"])
         send_telegram(f"⏹️ TradeKing cloud engine stopped — {n} signal(s) sent today.")
+        if paper is not None:
+            try:
+                send_telegram(paper.summary(engine))
+            except Exception:
+                pass
         try:
             engine.shutdown()
         except Exception:
