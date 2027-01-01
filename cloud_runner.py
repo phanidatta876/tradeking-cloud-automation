@@ -113,7 +113,37 @@ def write_angel_config():
     return True
 
 
+class _ScrubbedStdout:
+    """Wrapper-only log scrubber: the Angel library can print request
+    headers/body (credentials) on errors. Redact known secret values and
+    credential fields before anything reaches the log file."""
+
+    def __init__(self, real):
+        self._real = real
+        self._secrets = [os.environ.get(k, "") for k in
+                         ("TELEGRAM_BOT_TOKEN", "ANGEL_API_KEY",
+                          "ANGEL_CLIENT_CODE", "ANGEL_MPIN",
+                          "ANGEL_TOTP_SECRET")]
+        self._secrets = [s for s in self._secrets if len(s) >= 4]
+
+    def write(self, text):
+        import re
+        for s in self._secrets:
+            text = text.replace(s, "<redacted>")
+        text = re.sub(r"('(password|totp|clientcode|X-PrivateKey)'\s*:\s*')"
+                      r"[^']*(')", r"\1<redacted>\3", text)
+        return self._real.write(text)
+
+    def flush(self):
+        self._real.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
 def main():
+    sys.stdout = _ScrubbedStdout(sys.stdout)
+    sys.stderr = _ScrubbedStdout(sys.stderr)
     now = dt.datetime.now(IST)
     if not is_market_day(now.date()):
         print(f"{now.date()} is not an NSE trading day - exiting.", flush=True)
@@ -143,6 +173,35 @@ def main():
 
     import threading
     threading.Thread(target=announce_start, daemon=True).start()
+
+    def login_retry():
+        # Wrapper-only recovery: if the engine's one-shot Angel auto-login
+        # times out (seen 1 Jan 2027 after cloud restarts), it otherwise
+        # stays in DEMO all day. Retry the engine's own login in-process
+        # every 90s until LIVE; strategy files untouched.
+        time.sleep(150)  # let bootstrap + first auto-login finish
+        attempts = 0
+        while getattr(engine, "mode", None) != "LIVE" and attempts < 40:
+            if dt.datetime.now(IST).time() > dt.time(15, 15):
+                return
+            attempts += 1
+            try:
+                engine.login("", "")
+                print(f"[login-retry] Angel LIVE recovered on attempt "
+                      f"{attempts}", flush=True)
+                send_telegram(
+                    f"✅ TradeKing Angel login recovered "
+                    f"{dt.datetime.now(IST):%H:%M} IST — LIVE feed "
+                    f"connected after DEMO gap. Signals before this were "
+                    f"on delayed Yahoo data; treat any in that window "
+                    f"with caution.")
+                return
+            except Exception as e:
+                print(f"[login-retry] attempt {attempts} failed: "
+                      f"{type(e).__name__}", flush=True)
+            time.sleep(90)
+
+    threading.Thread(target=login_retry, daemon=True).start()
     # Persistent delivery outbox: what Telegram has confirmed receiving
     # survives restarts, so nothing is silently dropped or duplicated.
     # A signal/status is marked sent ONLY after Telegram confirms; until
